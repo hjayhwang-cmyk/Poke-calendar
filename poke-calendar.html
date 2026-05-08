@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>포케 판매 캘린더</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #ffffff;
+  color: #1a1a1a;
+  padding: 1rem;
+}
+.wrap { max-width: 680px; margin: 0 auto; }
+.header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+.nav-btn {
+  background: none; border: 1px solid #e0e0e0; border-radius: 8px;
+  padding: 6px 12px; cursor: pointer; color: #1a1a1a; font-size: 14px;
+}
+.nav-btn:hover { background: #f5f5f5; }
+.month-title { font-size: 18px; font-weight: 500; }
+.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 1.5rem; }
+.stat { background: #f5f5f5; border-radius: 8px; padding: 12px 14px; }
+.stat-label { font-size: 12px; color: #888; margin-bottom: 4px; }
+.stat-val { font-size: 22px; font-weight: 500; }
+.dow { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 4px; }
+.dow-cell { text-align: center; font-size: 12px; color: #aaa; padding: 4px 0; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.day {
+  border-radius: 8px; border: 1px solid #ebebeb; padding: 6px;
+  min-height: 72px; cursor: pointer; background: #fff; transition: border-color 0.15s;
+}
+.day:hover { border-color: #bbb; }
+.day.empty { background: none; border-color: transparent; cursor: default; }
+.day.today { border-color: #1D9E75; border-width: 2px; }
+.day-num { font-size: 12px; color: #aaa; margin-bottom: 3px; }
+.day.today .day-num { color: #1D9E75; font-weight: 500; }
+.bowls { display: flex; flex-wrap: wrap; gap: 1px; line-height: 1; }
+.bowl-emoji { font-size: 13px; }
+.count-num { font-size: 11px; color: #aaa; margin-top: 3px; }
+.container { position: relative; }
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+  display: none; align-items: center; justify-content: center; z-index: 10;
+}
+.modal {
+  background: #fff; border-radius: 12px; border: 1px solid #e0e0e0;
+  padding: 1.5rem; width: 240px;
+}
+.modal-title { font-size: 15px; font-weight: 500; margin-bottom: 1rem; }
+.modal input {
+  width: 100%; padding: 8px 10px; font-size: 24px; font-weight: 500;
+  text-align: center; border: 1px solid #ddd; border-radius: 8px;
+  background: #f5f5f5; color: #1a1a1a;
+}
+.modal-btns { display: flex; gap: 8px; margin-top: 1rem; }
+.modal-btns button {
+  flex: 1; padding: 8px; border: 1px solid #ddd;
+  border-radius: 8px; cursor: pointer; font-size: 14px;
+}
+.btn-save { background: #1D9E75; color: white; border-color: #1D9E75 !important; }
+.btn-cancel { background: #f5f5f5; color: #1a1a1a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <button class="nav-btn" onclick="changeMonth(-1)">&#8249;</button>
+    <span class="month-title" id="month-title"></span>
+    <button class="nav-btn" onclick="changeMonth(1)">&#8250;</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="stat-label">이번달 총 판매</div><div class="stat-val" id="stat-total">-</div></div>
+    <div class="stat"><div class="stat-label">일 평균</div><div class="stat-val" id="stat-avg">-</div></div>
+    <div class="stat"><div class="stat-label">최고 기록일</div><div class="stat-val" id="stat-best">-</div></div>
+  </div>
+  <div class="container">
+    <div class="dow">
+      <div class="dow-cell">일</div><div class="dow-cell">월</div><div class="dow-cell">화</div>
+      <div class="dow-cell">수</div><div class="dow-cell">목</div><div class="dow-cell">금</div><div class="dow-cell">토</div>
+    </div>
+    <div class="cal" id="cal"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <div class="modal-title" id="modal-title"></div>
+    <input type="number" id="modal-input" min="0" max="9999" placeholder="0" />
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal()">취소</button>
+      <button class="btn-save" onclick="saveCount()">저장</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const MAX_ICONS = 8;
+let data = JSON.parse(localStorage.getItem('poke-data') || '{}');
+let cur = new Date(); cur.setDate(1);
+let editingKey = null;
+const months = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
+
+function key(y,m,d){ return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+
+function renderBowls(count) {
+  if (count === undefined) return '';
+  const icons = Math.min(count, MAX_ICONS);
+  const leftover = count > MAX_ICONS ? count - MAX_ICONS : 0;
+  let html = '<div class="bowls">';
+  for (let i = 0; i < icons; i++) html += '<span class="bowl-emoji">🥣</span>';
+  html += '</div>';
+  if (leftover > 0) html += `<div class="count-num">+${leftover}그릇 더</div>`;
+  else if (count > 0) html += `<div class="count-num">${count}그릇</div>`;
+  else html += `<div class="count-num" style="opacity:0.4">0그릇</div>`;
+  return html;
+}
+
+function render() {
+  const y = cur.getFullYear(), m = cur.getMonth();
+  document.getElementById('month-title').textContent = `${y}년 ${months[m]}`;
+  const firstDay = new Date(y,m,1).getDay();
+  const daysInMonth = new Date(y,m+1,0).getDate();
+  const today = new Date();
+
+  const vals = [];
+  for (let d=1; d<=daysInMonth; d++) {
+    const k = key(y,m,d);
+    if (data[k] !== undefined) vals.push(data[k]);
+  }
+  const total = vals.reduce((a,b)=>a+b,0);
+  const avg = vals.length ? Math.round(total/vals.length) : 0;
+  const best = vals.length ? Math.max(...vals) : 0;
+
+  document.getElementById('stat-total').textContent = total ? total+'그릇' : '-';
+  document.getElementById('stat-avg').textContent = vals.length ? avg+'그릇' : '-';
+  document.getElementById('stat-best').textContent = best ? best+'그릇' : '-';
+
+  const cal = document.getElementById('cal');
+  cal.innerHTML = '';
+  for (let i=0; i<firstDay; i++) {
+    const e = document.createElement('div'); e.className='day empty'; cal.appendChild(e);
+  }
+  for (let d=1; d<=daysInMonth; d++) {
+    const k = key(y,m,d);
+    const isToday = today.getFullYear()===y && today.getMonth()===m && today.getDate()===d;
+    const div = document.createElement('div');
+    div.className = 'day'+(isToday?' today':'');
+    div.innerHTML = `<div class="day-num">${d}</div>${renderBowls(data[k])}`;
+    div.onclick = () => openModal(y,m,d);
+    cal.appendChild(div);
+  }
+}
+
+function openModal(y,m,d) {
+  const k = key(y,m,d);
+  editingKey = k;
+  document.getElementById('modal-title').textContent = `${y}년 ${months[m]} ${d}일`;
+  document.getElementById('modal-input').value = data[k] !== undefined ? data[k] : '';
+  document.getElementById('modal-bg').style.display = 'flex';
+  setTimeout(()=>document.getElementById('modal-input').focus(),50);
+}
+function closeModal() { document.getElementById('modal-bg').style.display='none'; editingKey=null; }
+function saveCount() {
+  const v = parseInt(document.getElementById('modal-input').value);
+  if (!isNaN(v) && v>=0) data[editingKey]=v; else delete data[editingKey];
+  localStorage.setItem('poke-data', JSON.stringify(data));
+  closeModal(); render();
+}
+function changeMonth(d) { cur.setMonth(cur.getMonth()+d); render(); }
+
+document.getElementById('modal-input').addEventListener('keydown', e => {
+  if (e.key==='Enter') saveCount();
+  if (e.key==='Escape') closeModal();
+});
+
+document.getElementById('modal-bg').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-bg')) closeModal();
+});
+
+render();
+</script>
+</body>
+</html>
